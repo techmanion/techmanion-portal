@@ -65,6 +65,7 @@ export function ExpenseFormPage() {
         expense={expense}
         copyFrom={copyFrom}
         bankAccounts={bankAccounts}
+        previousExpenses={expenses}
         categories={distinctValues(expenses.map((row) => row.category))}
         labels={distinctValues(expenses.map((row) => row.label))}
         onSubmit={save}
