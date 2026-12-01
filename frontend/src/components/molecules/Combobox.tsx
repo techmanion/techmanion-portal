@@ -6,12 +6,15 @@ import { Icon } from "../atoms/Icon";
 export function Combobox({
   value,
   onChange,
+  onCommit,
   options,
   required,
   placeholder,
 }: {
   value: string;
   onChange: (value: string) => void;
+  /** Called with the final value once the user picks an option, presses Enter, or leaves the field. */
+  onCommit?: (value: string) => void;
   options: string[];
   required?: boolean;
   placeholder?: string;
@@ -42,6 +45,7 @@ export function Combobox({
 
   function choose(next: string) {
     onChange(next);
+    onCommit?.(next);
     close();
   }
 
@@ -50,6 +54,7 @@ export function Combobox({
     const existing = options.find((option) => option.toLowerCase() === lowerTerm);
     const next = existing ?? term;
     if (next !== value) onChange(next);
+    onCommit?.(next);
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {

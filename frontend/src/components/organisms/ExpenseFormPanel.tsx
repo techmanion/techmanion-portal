@@ -2,8 +2,9 @@ import { useMemo, useState } from "react";
 import { Button, Input, Select, Textarea } from "../atoms";
 import { Icon } from "../atoms/Icon";
 import { Combobox, FormField, MoneyInput } from "../molecules";
-import { label } from "../../lib/format";
+import { formatDate, label } from "../../lib/format";
 import { bankAccountOptionLabel, defaultBankAccountId, EXPENSE_TYPES } from "../../lib/options";
+import { prefillFromPrevious, recentExpensesByTitle } from "../../lib/expenseSuggestions";
 import type { BankAccount, Expense, ExpensePayload, ExpenseType } from "../../types";
 
 const emptyExpense = (defaultBankAccountId: number | null): ExpensePayload => ({
@@ -39,6 +40,7 @@ export function ExpenseFormPanel({
   expense,
   copyFrom,
   bankAccounts,
+  previousExpenses,
   categories,
   labels,
   onSubmit,
@@ -47,6 +49,7 @@ export function ExpenseFormPanel({
   expense: Expense | null;
   copyFrom?: Expense | null;
   bankAccounts: BankAccount[];
+  previousExpenses: Expense[];
   categories: string[];
   labels: string[];
   onSubmit: (payload: ExpensePayload) => Promise<void>;
@@ -73,6 +76,20 @@ export function ExpenseFormPanel({
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [prefilledFrom, setPrefilledFrom] = useState<Expense | null>(null);
+  const latestByTitle = useMemo(() => recentExpensesByTitle(previousExpenses), [previousExpenses]);
+  const titleOptions = useMemo(() => [...latestByTitle.values()].map((row) => row.title), [latestByTitle]);
+  const suggestFromHistory = !expense && !copyFrom;
+
+  /** Runs when a title is picked or confirmed, not on every keystroke. */
+  function applyPreviousExpense(title: string) {
+    const previous = suggestFromHistory ? latestByTitle.get(title.trim().toLowerCase()) : undefined;
+    if (!previous || previous.id === prefilledFrom?.id) return;
+    setForm((current) =>
+      prefillFromPrevious({ ...current, title }, previous, emptyExpense(defaultBankAccountId(bankAccounts)), bankAccounts),
+    );
+    setPrefilledFrom(previous);
+  }
 
   const selectedAccount = useMemo(
     () => bankAccounts.find((account) => account.id === form.bankAccountId) ?? null,
@@ -120,9 +137,22 @@ export function ExpenseFormPanel({
           </span>
         </div>
       )}
+      {prefilledFrom && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl bg-primary/10 px-4 py-3 text-sm text-primary">
+          <Icon className="mt-0.5 text-[18px]">history</Icon>
+          <span>
+            Filled in from your last <strong>"{prefilledFrom.title}"</strong> expense on {formatDate(prefilledFrom.date)}.
+            Check the amount and date before saving.
+          </span>
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         <FormField label="Title">
-          <Input value={form.title} onChange={(event) => set("title", event.target.value)} required />
+          {suggestFromHistory ? (
+            <Combobox value={form.title} onChange={(value) => set("title", value)} onCommit={applyPreviousExpense} options={titleOptions} placeholder="e.g. Office rent" required />
+          ) : (
+            <Input value={form.title} onChange={(event) => set("title", event.target.value)} required />
+          )}
         </FormField>
         <FormField label="Category">
           <Combobox value={form.category} onChange={(value) => set("category", value)} options={categories} placeholder="Select or add a category" required />

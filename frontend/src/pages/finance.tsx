@@ -41,7 +41,8 @@ type FinanceTab = (typeof tabs)[number];
 
 const ALL_TIME = "all";
 const INCOME_FILTER_PARAMS = ["period", "search", "source", "currency"] as const;
-const EXPENSE_FILTER_PARAMS = ["period", "search", "category", "label", "type"] as const;
+const EXPENSE_FILTER_PARAMS = ["period", "search", "category", "label", "type", "account"] as const;
+const NO_ACCOUNT = "none";
 
 function resolveTab(value: string): FinanceTab {
   return tabs.find((tab) => tab.toLowerCase() === value) ?? "Overview";
@@ -69,6 +70,7 @@ export function FinancePage() {
   const [category, setCategory] = useSearchParamState("category");
   const [labelFilter, setLabelFilter] = useSearchParamState("label");
   const [expenseType, setExpenseType] = useSearchParamState("type");
+  const [accountFilter, setAccountFilter] = useSearchParamState("account");
   const clearSearchParams = useClearSearchParams();
   const updateSearchParams = useSearchParamsUpdater();
   const [overview, setOverview] = useState<FinanceOverview | null>(null);
@@ -146,19 +148,26 @@ export function FinancePage() {
       (!currencyFilter || row.currency === currencyFilter) &&
       matchesSearch(search, [row.title, row.notes]),
   );
+  const bankAccountNames = useMemo(() => new Map(bankAccounts.map((account) => [account.id, account.name])), [bankAccounts]);
   const visibleExpenses = expenses.filter(
     (row) =>
       inPeriod(row.date) &&
       (!category || row.category.toLowerCase() === category.toLowerCase()) &&
       (!labelFilter || row.label?.toLowerCase() === labelFilter.toLowerCase()) &&
       (!expenseType || row.expenseType === expenseType) &&
-      matchesSearch(search, [row.title, row.category, row.label, row.notes]),
+      (!accountFilter || (accountFilter === NO_ACCOUNT ? !row.bankAccountId : String(row.bankAccountId) === accountFilter)) &&
+      matchesSearch(search, [row.title, row.category, row.label, row.notes, row.bankAccountId ? bankAccountNames.get(row.bankAccountId) ?? null : null]),
   );
+  const expenseAccounts = useMemo(
+    () => bankAccounts.filter((account) => expenses.some((row) => row.bankAccountId === account.id)),
+    [bankAccounts, expenses],
+  );
+  const hasUnlinkedExpenses = expenses.some((row) => !row.bankAccountId);
   const expenseCategories = useMemo(() => distinctValues(expenses.map((row) => row.category)), [expenses]);
   const expenseLabels = useMemo(() => distinctValues(expenses.map((row) => row.label)), [expenses]);
   const hasPeriodFilter = period !== thisMonth;
   const hasIncomeFilters = Boolean(hasPeriodFilter || search || source || currencyFilter);
-  const hasExpenseFilters = Boolean(hasPeriodFilter || search || category || labelFilter || expenseType);
+  const hasExpenseFilters = Boolean(hasPeriodFilter || search || category || labelFilter || expenseType || accountFilter);
   const periodControls = (
     <>
       <MonthInput
@@ -403,7 +412,7 @@ export function FinancePage() {
     <div className="mx-auto max-w-[1540px] px-6 py-7">
       <PageHeader className="mb-8 px-1" title="Finance" description="Track cash flow, payroll, income, and expenses." actions={actions} />
       <nav className="mb-6 flex gap-8 border-b border-outline-variant/60">
-        {tabs.map((tab) => <button key={tab} onClick={() => { setLoading(true); setError(""); updateSearchParams({ tab: tab.toLowerCase(), search: undefined, status: undefined, source: undefined, currency: undefined, category: undefined, label: undefined, type: undefined }); }} className={`relative whitespace-nowrap pb-3 text-sm font-medium tracking-wide transition ${activeTab === tab ? "text-primary" : "text-on-surface-variant hover:text-on-surface"}`}>{tab}{activeTab === tab && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-t-full bg-primary" />}</button>)}
+        {tabs.map((tab) => <button key={tab} onClick={() => { setLoading(true); setError(""); updateSearchParams({ tab: tab.toLowerCase(), search: undefined, status: undefined, source: undefined, currency: undefined, category: undefined, label: undefined, type: undefined, account: undefined }); }} className={`relative whitespace-nowrap pb-3 text-sm font-medium tracking-wide transition ${activeTab === tab ? "text-primary" : "text-on-surface-variant hover:text-on-surface"}`}>{tab}{activeTab === tab && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-t-full bg-primary" />}</button>)}
       </nav>
 
       {error && <div className="mb-6 rounded-xl bg-error/10 px-4 py-3 text-sm text-error">{error}</div>}
@@ -455,10 +464,11 @@ export function FinancePage() {
               <FilterSelect value={category} onChange={setCategory} labelText="Category" placeholder="Filter by category">{expenseCategories.map((option) => <option key={option} value={option}>{option}</option>)}</FilterSelect>
               {expenseLabels.length > 0 && <FilterSelect value={labelFilter} onChange={setLabelFilter} labelText="Label" placeholder="Filter by label">{expenseLabels.map((option) => <option key={option} value={option}>{option}</option>)}</FilterSelect>}
               <FilterSelect value={expenseType} onChange={setExpenseType} labelText="Type" placeholder="Filter by type">{EXPENSE_TYPES.map((option) => <option key={option} value={option}>{label(option)}</option>)}</FilterSelect>
+              {(expenseAccounts.length > 0 || hasUnlinkedExpenses) && <FilterSelect value={accountFilter} onChange={setAccountFilter} labelText="Paid from" placeholder="Filter by account">{expenseAccounts.map((account) => <option key={account.id} value={String(account.id)}>{account.name}</option>)}{hasUnlinkedExpenses && <option value={NO_ACCOUNT}>Not linked</option>}</FilterSelect>}
               {hasExpenseFilters && <Button variant="ghost" size="sm" onClick={() => clearSearchParams(EXPENSE_FILTER_PARAMS)}><Icon className="text-[16px]">filter_alt_off</Icon>Clear filters</Button>}
             </FilterToolbar>
           </div>
-          {visibleExpenses.length ? <ExpensesTable expenses={visibleExpenses} onEdit={(expense) => navigate(`/finance/expenses/${expense.id}/edit`)} onCopy={(expense) => navigate("/finance/expenses/new", { state: { copyFrom: expense } })} onDelete={setConfirmExpense} /> : <EmptyState>{expenses.length ? "No expenses match these filters." : "No expenses recorded yet."}</EmptyState>}
+          {visibleExpenses.length ? <ExpensesTable expenses={visibleExpenses} bankAccountNames={bankAccountNames} onEdit={(expense) => navigate(`/finance/expenses/${expense.id}/edit`)} onCopy={(expense) => navigate("/finance/expenses/new", { state: { copyFrom: expense } })} onDelete={setConfirmExpense} /> : <EmptyState>{expenses.length ? "No expenses match these filters." : "No expenses recorded yet."}</EmptyState>}
           <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/30 bg-surface-container-highest/20 px-7 py-4 text-sm text-on-surface-variant"><span>Showing {visibleExpenses.length} of {expenses.length} expenses</span><span>{visibleExpenses.some((row) => row.excludedFromTotals) && <span className="mr-3">Not in totals: {formatCurrencyTotals(visibleExpenses.filter((row) => row.excludedFromTotals))}</span>}Total: <strong className="font-semibold text-on-surface">{formatCurrencyTotals(visibleExpenses.filter((row) => !row.excludedFromTotals))}</strong></span></footer>
         </section>
       )}
