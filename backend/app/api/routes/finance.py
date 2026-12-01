@@ -1,8 +1,12 @@
-from fastapi import APIRouter, HTTPException, Query, status
+import io
+import zipfile
+from datetime import datetime
+
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.api.dependencies import CurrentUser, DbSession
 from app.core.errors import get_or_404
-from app.models import BankAccount, BankTransaction, Employee, Expense, MiscIncome, PayrollEntry
+from app.models import BankAccount, BankTransaction, CompanyProfile, Employee, Expense, MiscIncome, PayrollEntry
 from app.repositories.finance import (
     get_bank_account_detailed,
     list_bank_accounts,
@@ -11,7 +15,7 @@ from app.repositories.finance import (
     list_payroll_entries_detailed,
     list_project_payment_rows,
 )
-from app.repositories.payroll import get_payroll_entry_detailed
+from app.repositories.payroll import get_payroll_entry_detailed, list_payroll_entries_by_ids
 from app.schemas import (
     BankAccountCreate,
     BankAccountOut,
@@ -33,6 +37,9 @@ from app.schemas import (
     PayrollEntryOut,
     PayrollEntryUpdate,
     PayrollMarkPaid,
+    SalarySlipEmailOut,
+    SalarySlipEmailRequest,
+    SalarySlipEmailResult,
 )
 from app.services import (
     add_bank_credit as add_bank_credit_service,
@@ -50,11 +57,16 @@ from app.services import (
     delete_payroll_entry as delete_payroll_entry_service,
     generate_payroll_for_month,
     mark_payroll_paid as mark_payroll_paid_service,
+    payroll_period_end,
+    send_salary_slips,
+    slip_emailed_at,
     update_bank_account as update_bank_account_service,
     update_expense as update_expense_service,
     update_misc_income as update_misc_income_service,
     update_payroll_entry as update_payroll_entry_service,
 )
+
+from app.services.salary_slip import render_salary_slip_pdf, slip_filename
 
 router = APIRouter(prefix="/finance", tags=["finance"])
 
@@ -101,7 +113,9 @@ def serialize_bank_account(account: BankAccount) -> BankAccountOut:
     )
 
 
-def serialize_payroll_entry(entry: PayrollEntry) -> PayrollEntryOut:
+def serialize_payroll_entry(
+    entry: PayrollEntry, emailed_at: datetime | None = None
+) -> PayrollEntryOut:
     identifier = entry.employee.current_identifier
     return PayrollEntryOut(
         id=entry.id,
@@ -125,6 +139,22 @@ def serialize_payroll_entry(entry: PayrollEntry) -> PayrollEntryOut:
         bank_transaction_id=entry.bank_transaction_id,
         pkr_equivalent=entry.bank_transaction.pkr_equivalent if entry.bank_transaction else None,
         excluded_from_totals=is_excluded_from_totals(entry.bank_transaction),
+        slip_emailed_at=emailed_at,
+    )
+
+
+def serialize_payroll_entries(db: DbSession, entries: list[PayrollEntry]) -> list[PayrollEntryOut]:
+    emailed = slip_emailed_at(db, [entry.id for entry in entries])
+    return [serialize_payroll_entry(entry, emailed.get(entry.id)) for entry in entries]
+
+
+def slip_email_summary(results) -> SalarySlipEmailOut:
+    rows = [SalarySlipEmailResult.model_validate(result, from_attributes=True) for result in results]
+    return SalarySlipEmailOut(
+        sent=sum(row.status == "SENT" for row in rows),
+        failed=sum(row.status == "FAILED" for row in rows),
+        skipped=sum(row.status == "SKIPPED" for row in rows),
+        results=rows,
     )
 
 
@@ -247,7 +277,7 @@ def delete_expense(expense_id: int, db: DbSession, user: CurrentUser) -> None:
 def list_payroll(
     db: DbSession, _: CurrentUser, month: str | None = None
 ) -> list[PayrollEntryOut]:
-    return [serialize_payroll_entry(row) for row in list_payroll_entries_detailed(db, month)]
+    return serialize_payroll_entries(db, list_payroll_entries_detailed(db, month))
 
 
 @router.post("/payroll", response_model=PayrollEntryOut, status_code=status.HTTP_201_CREATED)
@@ -262,7 +292,63 @@ def create_payroll_entry(
 @router.post("/payroll/generate", response_model=list[PayrollEntryOut])
 def generate_payroll(month: str, db: DbSession, user: CurrentUser) -> list[PayrollEntryOut]:
     generate_payroll_for_month(db, month, user)
-    return [serialize_payroll_entry(row) for row in list_payroll_entries_detailed(db, month)]
+    return serialize_payroll_entries(db, list_payroll_entries_detailed(db, month))
+
+
+@router.post("/payroll/email-slips", response_model=SalarySlipEmailOut)
+def email_salary_slips(
+    payload: SalarySlipEmailRequest, db: DbSession, user: CurrentUser
+) -> SalarySlipEmailOut:
+    payroll_period_end(payload.month)
+    entries = list_payroll_entries_detailed(db, payload.month)
+    if payload.entry_ids is not None:
+        wanted = set(payload.entry_ids)
+        entries = [entry for entry in entries if entry.id in wanted]
+        if len(entries) != len(wanted):
+            raise HTTPException(status_code=404, detail="Some selected payroll entries were not found.")
+    return slip_email_summary(send_salary_slips(db, entries, user, resend=payload.resend))
+
+
+@router.get("/payroll/slips/download")
+def download_salary_slips(
+    db: DbSession, _: CurrentUser, ids: list[int] = Query(min_length=1, max_length=500)
+) -> Response:
+    """One slip downloads as a PDF; several come back as a zip of PDFs."""
+    entries = list_payroll_entries_by_ids(db, ids)
+    if len(entries) != len(set(ids)):
+        raise HTTPException(status_code=404, detail="Some selected payroll entries were not found.")
+    company = db.get(CompanyProfile, 1)
+    if len(entries) == 1:
+        entry = entries[0]
+        return Response(
+            render_salary_slip_pdf(entry, company),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{slip_filename(entry)}"'},
+        )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        used: set[str] = set()
+        for entry in entries:
+            filename = slip_filename(entry)
+            if filename in used:  # two employees with the same name
+                filename = filename.replace(".pdf", f"-{entry.id}.pdf")
+            used.add(filename)
+            archive.writestr(filename, render_salary_slip_pdf(entry, company))
+    months = sorted({entry.month for entry in entries})
+    name = f"Salary-Slips-{months[0]}.zip" if len(months) == 1 else "Salary-Slips.zip"
+    return Response(
+        buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.post("/payroll/{entry_id}/email-slip", response_model=SalarySlipEmailOut)
+def email_salary_slip(entry_id: int, db: DbSession, user: CurrentUser) -> SalarySlipEmailOut:
+    entry = get_payroll_entry_detailed(db, entry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Payroll entry was not found.")
+    return slip_email_summary(send_salary_slips(db, [entry], user, resend=True))
 
 
 @router.put("/payroll/{entry_id}", response_model=PayrollEntryOut)

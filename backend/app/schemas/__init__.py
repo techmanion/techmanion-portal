@@ -69,6 +69,9 @@ from app.schemas.payroll import (
     PayrollEntryOut,
     PayrollEntryUpdate,
     PayrollMarkPaid,
+    SalarySlipEmailOut,
+    SalarySlipEmailRequest,
+    SalarySlipEmailResult,
 )
 from app.schemas.projects import (
     ProjectBase,
@@ -144,6 +147,9 @@ __all__ = [
     "PayrollEntryOut",
     "PayrollEntryUpdate",
     "PayrollMarkPaid",
+    "SalarySlipEmailOut",
+    "SalarySlipEmailRequest",
+    "SalarySlipEmailResult",
     "ProjectBase",
     "ProjectCreate",
     "ProjectMilestoneInput",

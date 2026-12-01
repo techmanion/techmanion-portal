@@ -17,3 +17,7 @@ backend/uploads/
 .idea/
 .vscode/
 .obsidian/
+
+# Server credentials (never commit)
+server.txt
+*.pem

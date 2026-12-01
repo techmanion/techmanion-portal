@@ -35,6 +35,7 @@ from app.services.inventory import (
     receive_inventory_items,
     update_inventory_item,
 )
+from app.services.payroll_emails import send_salary_slips, slip_emailed_at
 from app.services.payroll import (
     backfill_payroll_bank_transaction,
     create_payroll_entry,
@@ -89,6 +90,8 @@ __all__ = [
     "log_activity",
     "mark_payroll_paid",
     "payroll_period_end",
+    "send_salary_slips",
+    "slip_emailed_at",
     "project_billable_amount",
     "project_payment_summary",
     "receive_inventory_items",

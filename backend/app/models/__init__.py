@@ -1,6 +1,7 @@
 from app.models.activity import ActivityLog
 from app.models.auth import User
 from app.models.common import TimestampMixin, utc_now
+from app.models.email import EmailKind, EmailLog, EmailStatus
 from app.models.finance import (
     BankAccount,
     BankTransaction,
@@ -59,6 +60,9 @@ __all__ = [
     "Currency",
     "Department",
     "Designation",
+    "EmailKind",
+    "EmailLog",
+    "EmailStatus",
     "Employee",
     "EmployeeDocument",
     "EmployeeIdSequence",

@@ -19,6 +19,9 @@ import {
   deleteExpense,
   deleteMiscIncome,
   deletePayrollEntry,
+  downloadSalarySlips,
+  emailSalarySlip,
+  emailSalarySlips,
   generatePayroll,
   getFinanceOverview,
   listBankAccounts,
@@ -31,7 +34,7 @@ import {
 import { currentMonth, formatCurrencyTotals, formatMonth, label } from "../lib/format";
 import { bankAccountOptionLabel, defaultBankAccountId, distinctValues, EXPENSE_TYPES, PROJECT_CURRENCIES } from "../lib/options";
 import { useToast } from "../toast";
-import type { BankAccount, Expense, FinanceIncome, FinanceOverview, MiscIncome, PayrollEntry } from "../types";
+import type { BankAccount, Expense, FinanceIncome, FinanceOverview, MiscIncome, PayrollEntry, SalarySlipEmailSummary } from "../types";
 
 const tabs = ["Overview", "Payroll", "Income", "Expenses", "Bank Accounts"] as const;
 type FinanceTab = (typeof tabs)[number];
@@ -60,7 +63,7 @@ export function FinancePage() {
   const [search, setSearch] = useSearchParamState("search");
   const [status, setStatus] = useSearchParamState("status");
   const [overviewScope, setOverviewScope] = useSearchParamState("overview");
-  const overviewMonth = overviewScope === "month" ? thisMonth : undefined;
+  const overviewMonth = overviewScope === "all" ? undefined : thisMonth;
   const [source, setSource] = useSearchParamState("source");
   const [currencyFilter, setCurrencyFilter] = useSearchParamState("currency");
   const [category, setCategory] = useSearchParamState("category");
@@ -80,6 +83,16 @@ export function FinancePage() {
   const [confirmMiscIncome, setConfirmMiscIncome] = useState<MiscIncome | null>(null);
   const [confirmGenerate, setConfirmGenerate] = useState(false);
   const [confirmPayroll, setConfirmPayroll] = useState<PayrollEntry | null>(null);
+  const [confirmEmailSlips, setConfirmEmailSlips] = useState(false);
+  const [emailTarget, setEmailTarget] = useState<PayrollEntry | null>(null);
+  const [sendingSlips, setSendingSlips] = useState(false);
+  const [downloadingSlips, setDownloadingSlips] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [selectionMonth, setSelectionMonth] = useState(month);
+  if (selectionMonth !== month) {
+    setSelectionMonth(month);
+    setSelectedIds(new Set());
+  }
   const [payTarget, setPayTarget] = useState<PayrollEntry | null>(null);
   const [payBankAccountId, setPayBankAccountId] = useState<number | "">("");
   const [payPkrEquivalent, setPayPkrEquivalent] = useState<number>(0);
@@ -179,6 +192,71 @@ export function FinancePage() {
   const currency = entries[0]?.currency ?? "PKR";
   const paidPct = entries.length ? (payrollTotals.paidCount / entries.length) * 100 : 0;
   const monthLabel = formatMonth(month);
+  const selectedEntries = entries.filter((row) => selectedIds.has(row.id));
+  const selectedAlreadyEmailed = selectedEntries.filter((row) => row.slipEmailedAt).length;
+
+  function toggleSelected(entry: PayrollEntry) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(entry.id)) next.add(entry.id);
+      return next;
+    });
+  }
+
+  function toggleAllVisible(selectAll: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const row of visiblePayroll) {
+        if (selectAll) next.add(row.id);
+        else next.delete(row.id);
+      }
+      return next;
+    });
+  }
+
+  async function downloadSlips(targets: PayrollEntry[]) {
+    setDownloadingSlips(true);
+    try {
+      const blob = await downloadSalarySlips(targets.map((row) => row.id));
+      const single = targets.length === 1 ? targets[0] : null;
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = single
+        ? `Salary-Slip-${single.employeeName.replace(/[^A-Za-z0-9]+/g, "-")}-${single.month}.pdf`
+        : `Salary-Slips-${month}.zip`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Salary slips could not be downloaded.");
+    } finally {
+      setDownloadingSlips(false);
+    }
+  }
+
+  function reportSlipEmails(summary: SalarySlipEmailSummary) {
+    if (summary.sent) toast.success(`Emailed ${summary.sent} salary slip${summary.sent === 1 ? "" : "s"}.`);
+    const failed = summary.results.filter((row) => row.status === "FAILED");
+    if (failed.length) toast.error(`Couldn't email ${failed.map((row) => `${row.employeeName} (${row.detail ?? "unknown error"})`).join(", ")}.`);
+    if (!summary.sent && !failed.length) toast.success("No new salary slips to email.");
+  }
+
+  async function sendSlipEmails(targets: PayrollEntry[]) {
+    setConfirmEmailSlips(false);
+    setEmailTarget(null);
+    setSendingSlips(true);
+    try {
+      reportSlipEmails(
+        targets.length === 1
+          ? await emailSalarySlip(targets[0].id)
+          : await emailSalarySlips(month, targets.map((row) => row.id)),
+      );
+      await listPayrollEntries(month).then(setEntries);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Salary slips could not be emailed.");
+    } finally {
+      setSendingSlips(false);
+    }
+  }
 
   async function generate() {
     setConfirmGenerate(false);
@@ -289,11 +367,11 @@ export function FinancePage() {
     }
   }
 
-  const overviewOptions = [{ value: "", text: "Overall" }, { value: "month", text: "This month" }];
+  const overviewOptions = [{ value: "", text: "This month" }, { value: "all", text: "Overall" }];
   const actions = activeTab === "Overview" ? (
     <div role="group" aria-label="Overview period" className="flex items-center gap-0.5 rounded-full bg-surface-container-high p-1">
       {overviewOptions.map((option) => {
-        const selected = (overviewMonth ? "month" : "") === option.value;
+        const selected = (overviewMonth ? "" : "all") === option.value;
         return (
           <button
             key={option.text}
@@ -402,7 +480,15 @@ export function FinancePage() {
           <section className="surface-panel p-6"><PayrollSummary totalCount={entries.length} base={payrollTotals.base} bonusAndHoliday={payrollTotals.bonusAndHoliday} commission={payrollTotals.commission} adjustment={payrollTotals.adjustment} final={payrollTotals.final} currency={currency} paidCount={payrollTotals.paidCount} pendingCount={payrollTotals.pendingCount} paidPct={paidPct} excludedCount={payrollTotals.excludedCount} excludedTotal={payrollTotals.excludedTotal} /></section>
           <section className="surface-panel overflow-hidden">
             <div className="bg-surface-container-high/30 px-6 py-4"><FilterToolbar><SearchInput value={search} onChange={setSearch} placeholder="Search employees..." className="lg:max-w-[380px]" /><FilterSelect value={status} onChange={setStatus} labelText="Status" placeholder="Filter by status"><option value="PENDING">Pending</option><option value="PAID">Paid</option></FilterSelect>{(search || status) && <Button variant="ghost" size="sm" onClick={() => clearSearchParams(["search", "status"])}><Icon className="text-[16px]">filter_alt_off</Icon>Clear filters</Button>}</FilterToolbar></div>
-            {entries.length ? <PayrollTable entries={visiblePayroll} onMarkPaid={openMarkPaid} onBackfillBank={openBackfillBank} onPrintSlip={(entry) => window.open(`/finance/payroll/${entry.id}/slip?month=${entry.month}`, "_blank")} onEdit={(entry) => navigate(`/finance/payroll/${entry.id}/edit?month=${month}`)} onDelete={setConfirmPayroll} /> : <EmptyState>No payroll entries for this month. Generate payroll or add an entry.</EmptyState>}
+            {selectedEntries.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-outline-variant/30 bg-primary/5 px-6 py-3 text-sm">
+                <span className="mr-2 font-medium text-on-surface">{selectedEntries.length} selected</span>
+                <Button variant="secondary" size="sm" disabled={sendingSlips} onClick={() => setConfirmEmailSlips(true)}><Icon className="text-[16px]">mail</Icon>{sendingSlips ? "Sending…" : "Email slips"}</Button>
+                <Button variant="secondary" size="sm" disabled={downloadingSlips} onClick={() => downloadSlips(selectedEntries)}><Icon className="text-[16px]">download</Icon>{downloadingSlips ? "Preparing…" : selectedEntries.length === 1 ? "Download PDF" : "Download PDFs (.zip)"}</Button>
+                <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}><Icon className="text-[16px]">close</Icon>Clear selection</Button>
+              </div>
+            )}
+            {entries.length ? <PayrollTable entries={visiblePayroll} selectedIds={selectedIds} onToggleSelected={toggleSelected} onToggleAll={toggleAllVisible} onMarkPaid={openMarkPaid} onBackfillBank={openBackfillBank} onPrintSlip={(entry) => window.open(`/finance/payroll/${entry.id}/slip?month=${entry.month}`, "_blank")} onEmailSlip={setEmailTarget} onEdit={(entry) => navigate(`/finance/payroll/${entry.id}/edit?month=${month}`)} onDelete={setConfirmPayroll} /> : <EmptyState>No payroll entries for this month. Generate payroll or add an entry.</EmptyState>}
             {entries.length > 0 && !visiblePayroll.length && <EmptyState>No entries match these filters.</EmptyState>}
             <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/30 bg-surface-container-highest/20 px-7 py-4 text-sm text-on-surface-variant"><span>Showing {visiblePayroll.length} of {entries.length} employees</span></footer>
           </section>
@@ -410,6 +496,8 @@ export function FinancePage() {
       )}
 
       <ConfirmDialog open={confirmGenerate} title={`Generate payroll for ${monthLabel}?`} description="This creates a pending payroll entry for every active employee who doesn't already have one this month." confirmLabel="Generate" tone="primary" onConfirm={generate} onCancel={() => setConfirmGenerate(false)} />
+      <ConfirmDialog open={confirmEmailSlips} title={`Email ${selectedEntries.length} salary slip${selectedEntries.length === 1 ? "" : "s"} for ${monthLabel}?`} description={`Each selected employee gets their slip as a PDF attachment.${selectedAlreadyEmailed ? ` ${selectedAlreadyEmailed} of them ${selectedAlreadyEmailed === 1 ? "has" : "have"} already been emailed and will get it again.` : ""}`} confirmLabel="Send emails" tone="primary" onConfirm={() => sendSlipEmails(selectedEntries)} onCancel={() => setConfirmEmailSlips(false)} />
+      <ConfirmDialog open={emailTarget !== null} title={emailTarget?.slipEmailedAt ? "Resend this salary slip?" : "Email this salary slip?"} description={emailTarget ? `${emailTarget.employeeName}'s ${formatMonth(emailTarget.month)} slip will be emailed to them as a PDF.` : undefined} confirmLabel="Send email" tone="primary" onConfirm={() => emailTarget && sendSlipEmails([emailTarget])} onCancel={() => setEmailTarget(null)} />
       <ConfirmDialog open={confirmPayroll !== null} title="Delete this payroll entry?" description={confirmPayroll ? `The entry for ${confirmPayroll.employeeName} will be permanently removed.` : undefined} confirmLabel="Delete entry" onConfirm={removePayroll} onCancel={() => setConfirmPayroll(null)} />
       <ConfirmDialog open={confirmExpense !== null} title="Delete this expense?" description={confirmExpense ? `"${confirmExpense.title}" will be permanently removed.` : undefined} confirmLabel="Delete expense" onConfirm={removeExpense} onCancel={() => setConfirmExpense(null)} />
       <ConfirmDialog open={confirmMiscIncome !== null} title="Delete this income entry?" description={confirmMiscIncome ? `"${confirmMiscIncome.title}" will be permanently removed.` : undefined} confirmLabel="Delete income" onConfirm={removeMiscIncome} onCancel={() => setConfirmMiscIncome(null)} />
