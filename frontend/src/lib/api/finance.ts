@@ -13,8 +13,9 @@ import type {
   PayrollBackfillBankPayload,
   PayrollEntry,
   PayrollMarkPaidPayload,
+  SalarySlipEmailSummary,
 } from "../../types";
-import { api } from "./client";
+import { api, apiBlob } from "./client";
 
 export interface PayrollEntryPayload {
   employeeId: number;
@@ -100,6 +101,26 @@ export async function getPayrollEntry(
 
 export function generatePayroll(month: string) {
   return api<PayrollEntry[]>(`/admin/finance/payroll/generate?month=${encodeURIComponent(month)}`, {
+    method: "POST",
+  });
+}
+
+/** Emails the given entries' slips; already-emailed ones are skipped unless resend is true. */
+export function emailSalarySlips(month: string, entryIds: number[], resend = true) {
+  return api<SalarySlipEmailSummary>("/admin/finance/payroll/email-slips", {
+    method: "POST",
+    body: JSON.stringify({ month, entryIds, resend }),
+  });
+}
+
+/** One slip comes back as a PDF, several as a zip. */
+export function downloadSalarySlips(entryIds: number[]) {
+  const query = entryIds.map((id) => `ids=${id}`).join("&");
+  return apiBlob(`/admin/finance/payroll/slips/download?${query}`);
+}
+
+export function emailSalarySlip(entryId: number) {
+  return api<SalarySlipEmailSummary>(`/admin/finance/payroll/${entryId}/email-slip`, {
     method: "POST",
   });
 }

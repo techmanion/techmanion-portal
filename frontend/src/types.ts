@@ -285,6 +285,22 @@ export interface PayrollEntry {
   bankTransactionId: number | null;
   pkrEquivalent: number | null;
   excludedFromTotals: boolean;
+  slipEmailedAt?: string | null;
+}
+
+export interface SalarySlipEmailResult {
+  entryId: number;
+  employeeName: string;
+  recipient: string;
+  status: "SENT" | "FAILED" | "SKIPPED";
+  detail: string | null;
+}
+
+export interface SalarySlipEmailSummary {
+  sent: number;
+  failed: number;
+  skipped: number;
+  results: SalarySlipEmailResult[];
 }
 
 export interface PayrollMarkPaidPayload {

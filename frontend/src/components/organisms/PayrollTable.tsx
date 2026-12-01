@@ -1,30 +1,52 @@
 import { Icon, IconButton } from "../atoms";
 import { NotInTotalsTag, StatusChip } from "../atoms/Badge";
 import { EmployeeCell } from "../molecules/EmployeeCell";
-import { formatMoney } from "../../lib/format";
+import { formatDate, formatMoney } from "../../lib/format";
 import type { PayrollEntry } from "../../types";
 import { DataTable, TableHeadRow, TableRow } from "./DataTable";
 
 export function PayrollTable({
   entries,
+  selectedIds,
+  onToggleSelected,
+  onToggleAll,
   onMarkPaid,
   onBackfillBank,
   onPrintSlip,
+  onEmailSlip,
   onEdit,
   onDelete,
 }: {
   entries: PayrollEntry[];
+  selectedIds: Set<number>;
+  onToggleSelected: (entry: PayrollEntry) => void;
+  onToggleAll: (selectAll: boolean) => void;
   onMarkPaid: (entry: PayrollEntry) => void;
   onBackfillBank: (entry: PayrollEntry) => void;
   onPrintSlip: (entry: PayrollEntry) => void;
+  onEmailSlip: (entry: PayrollEntry) => void;
   onEdit: (entry: PayrollEntry) => void;
   onDelete: (entry: PayrollEntry) => void;
 }) {
+  const allSelected = entries.length > 0 && entries.every((entry) => selectedIds.has(entry.id));
+  const someSelected = !allSelected && entries.some((entry) => selectedIds.has(entry.id));
   return (
-    <DataTable minWidth="1140px">
+    <DataTable minWidth="1180px">
       <thead>
         <TableHeadRow>
-          <th className="px-6 py-3 font-medium">Employee</th>
+          <th className="w-10 py-3 pl-6">
+            <input
+              type="checkbox"
+              aria-label="Select all payroll entries"
+              className="size-4 accent-primary"
+              checked={allSelected}
+              ref={(input) => {
+                if (input) input.indeterminate = someSelected;
+              }}
+              onChange={() => onToggleAll(!allSelected)}
+            />
+          </th>
+          <th className="px-3 py-3 font-medium">Employee</th>
           <th className="px-3 py-3 text-right font-medium">Base Compensation</th>
           <th className="px-3 py-3 text-right font-medium">Bonus &amp; Holiday</th>
           <th className="px-3 py-3 text-right font-medium">Commission</th>
@@ -37,7 +59,16 @@ export function PayrollTable({
       <tbody className="divide-y divide-outline-variant/30">
         {entries.map((entry) => (
           <TableRow key={entry.id}>
-            <td className="px-6">
+            <td className="py-3 pl-6">
+              <input
+                type="checkbox"
+                aria-label={`Select ${entry.employeeName}`}
+                className="size-4 accent-primary"
+                checked={selectedIds.has(entry.id)}
+                onChange={() => onToggleSelected(entry)}
+              />
+            </td>
+            <td className="px-3">
               <EmployeeCell name={entry.employeeName} subtitle={`Employee #${entry.employeeId}`} />
               {entry.excludedFromTotals && <NotInTotalsTag />}
             </td>
@@ -65,6 +96,12 @@ export function PayrollTable({
             </td>
             <td className="px-3">
               <StatusChip value={entry.status} />
+              {entry.slipEmailedAt && (
+                <span className="mt-1 flex items-center gap-1 text-xs text-on-surface-variant">
+                  <Icon className="text-[14px]">mark_email_read</Icon>
+                  Slip emailed {formatDate(entry.slipEmailedAt)}
+                </span>
+              )}
             </td>
             <td className="px-3">
               <div className="flex items-center gap-0.5">
@@ -91,6 +128,14 @@ export function PayrollTable({
                   onClick={() => onPrintSlip(entry)}
                 >
                   <Icon className="text-[18px]">print</Icon>
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  aria-label={`Email salary slip to ${entry.employeeName}`}
+                  title={entry.slipEmailedAt ? "Resend salary slip" : "Email salary slip"}
+                  onClick={() => onEmailSlip(entry)}
+                >
+                  <Icon className="text-[18px]">{entry.slipEmailedAt ? "forward_to_inbox" : "mail"}</Icon>
                 </IconButton>
                 <IconButton
                   size="sm"

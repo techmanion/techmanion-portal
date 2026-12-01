@@ -1,4 +1,5 @@
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 
 from pydantic import Field, field_validator
 
@@ -61,6 +62,7 @@ class PayrollEntryOut(ApiModel):
     bank_transaction_id: int | None = None
     pkr_equivalent: int | None = None
     excluded_from_totals: bool = False
+    slip_emailed_at: datetime | None = None
 
 
 class PayrollMarkPaid(ApiModel):
@@ -75,3 +77,28 @@ class PayrollBackfillBankTransaction(ApiModel):
 
     bank_account_id: int
     pkr_equivalent: int | None = Field(default=None, gt=0)
+
+
+class SalarySlipEmailRequest(ApiModel):
+    """Email the selected entries' slips, or every entry in the month when none are selected.
+
+    Already-emailed slips are skipped unless resend is true."""
+
+    month: str = Field(min_length=7, max_length=7)
+    entry_ids: list[int] | None = None
+    resend: bool = False
+
+
+class SalarySlipEmailResult(ApiModel):
+    entry_id: int
+    employee_name: str
+    recipient: str
+    status: Literal["SENT", "FAILED", "SKIPPED"]
+    detail: str | None = None
+
+
+class SalarySlipEmailOut(ApiModel):
+    sent: int
+    failed: int
+    skipped: int
+    results: list[SalarySlipEmailResult]
