@@ -22,7 +22,7 @@ from app.schemas import (
 )
 from app.services import add_salary_revision as add_salary_revision_service
 from app.services import create_employee as create_employee_service
-from app.services import employee_current_salary
+from app.services import employee_current_salary, employee_salary_history
 from app.services import update_employee as update_employee_service
 
 router = APIRouter(tags=["employees"])
@@ -37,6 +37,7 @@ def serialize_employee(employee: Employee) -> EmployeeOut:
         employee_code=current_identifier.code if current_identifier else None,
         designation=employee.designation,
         current_salary=salary,
+        salary_history=employee_salary_history(employee),
         identifier_history=list(employee.identifiers),
         avatar_url=employee.avatar_url or (employee.linked_user.avatar_url if employee.linked_user else None),
     )

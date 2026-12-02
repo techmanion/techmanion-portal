@@ -25,7 +25,16 @@ def employee_current_salary(
 ) -> SalaryRevision | None:
     target = on_date or date.today()
     eligible = [row for row in employee.salary_revisions if row.effective_date <= target]
-    return max(eligible, key=lambda row: row.effective_date) if eligible else None
+    return max(eligible, key=lambda row: (row.effective_date, row.id or 0)) if eligible else None
+
+
+def employee_salary_history(employee: Employee) -> list[SalaryRevision]:
+    """All revisions, newest first, including ones that take effect in the future."""
+    return sorted(
+        employee.salary_revisions,
+        key=lambda row: (row.effective_date, row.id or 0),
+        reverse=True,
+    )
 
 
 def _next_employee_code(db: Session, employee_type: EmployeeType) -> str:
@@ -132,6 +141,7 @@ def update_employee(
 def add_salary_revision(
     db: Session, employee: Employee, payload: SalaryCreate, actor: User
 ) -> SalaryRevision:
+    previous = employee_current_salary(employee, payload.effective_date)
     revision = SalaryRevision(
         employee_id=employee.id,
         created_by_user_id=actor.id,
@@ -143,9 +153,27 @@ def add_salary_revision(
         "Employee",
         employee.id,
         "UPDATE",
-        f"Updated compensation for {employee.full_name}",
+        _revision_description(employee, previous, payload),
         performed_by_user_id=actor.id,
     )
     db.commit()
     db.refresh(revision)
     return revision
+
+
+def _revision_description(
+    employee: Employee, previous: SalaryRevision | None, payload: SalaryCreate
+) -> str:
+    reason = payload.reason.replace("_", " ").lower()
+    new_amount = f"{payload.currency} {payload.base_amount / 100:,.0f}"
+    effective = payload.effective_date.isoformat()
+    if previous is None or previous.currency != payload.currency:
+        return f"Salary revision ({reason}) for {employee.full_name}: {new_amount} effective {effective}"
+    change = ""
+    if previous.base_amount:
+        percent = (payload.base_amount - previous.base_amount) / previous.base_amount * 100
+        change = f" ({percent:+.1f}%)"
+    return (
+        f"Salary revision ({reason}) for {employee.full_name}: "
+        f"{previous.currency} {previous.base_amount / 100:,.0f} -> {new_amount}{change} effective {effective}"
+    )

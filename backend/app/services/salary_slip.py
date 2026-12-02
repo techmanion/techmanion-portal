@@ -52,22 +52,10 @@ def build_salary_slip(entry: PayrollEntry) -> SalarySlipData:
 
 
 def format_slip_amount(amount: int, currency: str) -> str:
-    """PKR uses lakh grouping (1,95,000.00); other currencies use thousands."""
+    """Thousands grouping with two decimals, e.g. 140,000.00, in every currency."""
     sign = "-" if amount < 0 else ""
     whole, cents = divmod(abs(amount), 100)
-    digits = str(whole)
-    if currency == "PKR" and len(digits) > 3:
-        head, tail = digits[:-3], digits[-3:]
-        groups = []
-        while len(head) > 2:
-            groups.insert(0, head[-2:])
-            head = head[:-2]
-        if head:
-            groups.insert(0, head)
-        grouped = ",".join([*groups, tail])
-    else:
-        grouped = f"{whole:,}"
-    return f"{sign}{grouped}.{cents:02d}"
+    return f"{sign}{whole:,}.{cents:02d}"
 
 
 def format_slip_month(month: str) -> str:

@@ -30,6 +30,8 @@ export function EmployeeDetailPage() {
   const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().slice(0, 10));
   const [commissionRate, setCommissionRate] = useState<number | null>(null);
   const [commissionBasis, setCommissionBasis] = useState<string | null>(null);
+  const [reason, setReason] = useState("ANNUAL_INCREMENT");
+  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const toast = useToast();
 
@@ -51,9 +53,12 @@ export function EmployeeDetailPage() {
       commissionRate,
       commissionBasis,
       effectiveDate,
-      reason: "RATE_CHANGE",
+      reason,
+      note: note.trim() || null,
     });
     setSalary(0);
+    setReason("ANNUAL_INCREMENT");
+    setNote("");
     setCommissionRate(null);
     setCommissionBasis(null);
     load();
@@ -158,6 +163,10 @@ export function EmployeeDetailPage() {
           effectiveDate={effectiveDate}
           commissionRate={commissionRate}
           commissionBasis={commissionBasis}
+          reason={reason}
+          note={note}
+          onReasonChange={setReason}
+          onNoteChange={setNote}
           onSalaryChange={setSalary}
           onEffectiveDateChange={setEffectiveDate}
           onCommissionRateChange={setCommissionRate}

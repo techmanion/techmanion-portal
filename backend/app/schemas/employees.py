@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import EmailStr, Field, field_validator
 
@@ -14,6 +15,12 @@ class SalaryOut(ApiModel):
     commission_basis: str | None = None
     effective_date: date
     reason: str
+    note: str | None = None
+
+
+SalaryChangeReason = Literal[
+    "ANNUAL_INCREMENT", "PROMOTION", "CONFIRMATION", "ADJUSTMENT", "CORRECTION", "RATE_CHANGE"
+]
 
 
 class EmployeeIdentifierOut(ApiModel):
@@ -57,6 +64,7 @@ class EmployeeOut(EmployeeBase):
     employee_code: str | None = None
     designation: NamedOption | None = None
     current_salary: SalaryOut | None = None
+    salary_history: list[SalaryOut] = Field(default_factory=list)
     identifier_history: list[EmployeeIdentifierOut] = Field(default_factory=list)
     avatar_url: str | None = None
     created_at: datetime
@@ -68,7 +76,13 @@ class SalaryCreate(ApiModel):
     commission_rate: float | None = None
     commission_basis: str | None = None
     effective_date: date
-    reason: str = "RATE_CHANGE"
+    reason: SalaryChangeReason = "RATE_CHANGE"
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("note")
+    @classmethod
+    def blank_note_is_none(cls, value: str | None) -> str | None:
+        return value.strip() or None if value else None
 
 
 class DocumentOut(ApiModel):

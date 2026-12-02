@@ -115,6 +115,7 @@ class SalaryRevision(TimestampMixin, Base):
     commission_basis: Mapped[str | None] = mapped_column(String(120), nullable=True)
     effective_date: Mapped[date] = mapped_column(Date)
     reason: Mapped[str] = mapped_column(String(32), default="HIRE")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
 
     employee: Mapped[Employee] = relationship(back_populates="salary_revisions")

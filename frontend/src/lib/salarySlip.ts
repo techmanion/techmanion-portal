@@ -30,9 +30,9 @@ export function buildSalarySlip(entry: PayrollEntry): SalarySlip {
   };
 }
 
-/** PKR slips use lakh grouping (1,95,000.00); other currencies use thousands. */
-export function formatSlipAmount(amount: number, currency: string): string {
-  return new Intl.NumberFormat(currency === "PKR" ? "en-IN" : "en-US", {
+/** Thousands grouping with two decimals, e.g. 140,000.00, in every currency. */
+export function formatSlipAmount(amount: number): string {
+  return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount / 100);

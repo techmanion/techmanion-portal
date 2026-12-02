@@ -13,6 +13,7 @@ from app.services.employees import (
     add_salary_revision,
     create_employee,
     employee_current_salary,
+    employee_salary_history,
     update_employee,
 )
 from app.services.finance import (
@@ -85,6 +86,7 @@ __all__ = [
     "delete_project",
     "delete_project_payment",
     "employee_current_salary",
+    "employee_salary_history",
     "generate_payroll_for_month",
     "list_activity",
     "log_activity",

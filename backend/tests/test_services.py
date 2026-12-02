@@ -44,6 +44,7 @@ from app.services import (
     delete_expense,
     delete_project_payment,
     employee_current_salary,
+    employee_salary_history,
     list_activity,
     mark_payroll_paid,
     update_bank_account,
@@ -146,6 +147,18 @@ def test_current_salary_uses_latest_effective_revision() -> None:
 
     assert current is not None
     assert current.base_amount == 100_000_00
+
+
+def test_same_day_salary_revisions_use_the_latest_entry() -> None:
+    employee = Employee(first_name="Tie", last_name="Break", joining_date=date(2025, 1, 1))
+    employee.salary_revisions = [
+        SalaryRevision(id=2, base_amount=110, effective_date=date(2026, 1, 1)),
+        SalaryRevision(id=3, base_amount=120, effective_date=date(2026, 1, 1)),
+        SalaryRevision(id=1, base_amount=100, effective_date=date(2025, 1, 1)),
+    ]
+
+    assert employee_current_salary(employee, date(2026, 6, 1)).base_amount == 120
+    assert [row.id for row in employee_salary_history(employee)] == [3, 2, 1]
 
 
 def test_create_project_persists_selected_currency(db_session: Session) -> None:

@@ -13,9 +13,10 @@ from app.services import payroll_emails
 from app.services.salary_slip import format_slip_amount, format_slip_month
 
 
-def test_format_slip_amount_uses_lakh_grouping_for_pkr() -> None:
-    assert format_slip_amount(19500000, "PKR") == "1,95,000.00"
-    assert format_slip_amount(1234567890, "PKR") == "1,23,45,678.90"
+def test_format_slip_amount_uses_thousands_grouping() -> None:
+    assert format_slip_amount(14000000, "PKR") == "140,000.00"
+    assert format_slip_amount(1234567890, "PKR") == "12,345,678.90"
+    assert format_slip_amount(-500050, "PKR") == "-5,000.50"
     assert format_slip_amount(99900, "PKR") == "999.00"
     assert format_slip_amount(19500000, "USD") == "195,000.00"
     assert format_slip_month("2026-11") == "NOV 2026"

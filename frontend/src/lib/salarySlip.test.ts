@@ -50,9 +50,10 @@ describe("buildSalarySlip", () => {
 });
 
 describe("slip formatting", () => {
-  it("uses lakh grouping for PKR and thousands for other currencies", () => {
-    expect(formatSlipAmount(21450000, "PKR")).toBe("2,14,500.00");
-    expect(formatSlipAmount(21450000, "USD")).toBe("214,500.00");
+  it("uses thousands grouping", () => {
+    expect(formatSlipAmount(14000000)).toBe("140,000.00");
+    expect(formatSlipAmount(1234567890)).toBe("12,345,678.90");
+    expect(formatSlipAmount(21450000)).toBe("214,500.00");
   });
 
   it("formats the month like the slip heading", () => {

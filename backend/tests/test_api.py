@@ -673,6 +673,60 @@ def test_payroll_entry_out_includes_pkr_equivalent_when_paid_from_foreign_accoun
     assert response.json()["pkrEquivalent"] == 27900000
 
 
+def test_salary_revisions_are_kept_as_history_with_reason_and_note(
+    api_client: TestClient, executive_headers: dict[str, str]
+) -> None:
+    designation = api_client.post(
+        "/admin/settings/designations",
+        params={"name": f"Engineer History {date.today().isoformat()}"},
+        headers=executive_headers,
+    ).json()
+    employee = api_client.post(
+        "/admin/employees",
+        json={
+            "firstName": "Hana",
+            "lastName": "History",
+            "email": f"hana-history-{date.today().isoformat()}@example.com",
+            "phone": "03000000000",
+            "employeeType": "EMPLOYEE",
+            "status": "ACTIVE",
+            "designationId": designation["id"],
+            "joiningDate": "2025-01-01",
+            "baseAmount": 10_000_000,
+            "currency": "PKR",
+        },
+        headers=executive_headers,
+    ).json()
+
+    response = api_client.post(
+        f"/admin/employees/{employee['id']}/salary",
+        json={
+            "baseAmount": 11_500_000,
+            "currency": "PKR",
+            "effectiveDate": "2026-01-01",
+            "reason": "ANNUAL_INCREMENT",
+            "note": "  2026 annual review  ",
+        },
+        headers=executive_headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["note"] == "2026 annual review"
+
+    rejected = api_client.post(
+        f"/admin/employees/{employee['id']}/salary",
+        json={"baseAmount": 1, "currency": "PKR", "effectiveDate": "2026-02-01", "reason": "BOGUS"},
+        headers=executive_headers,
+    )
+    assert rejected.status_code == 422
+
+    detail = api_client.get(f"/admin/employees/{employee['id']}", headers=executive_headers).json()
+    history = detail["salaryHistory"]
+    assert [row["baseAmount"] for row in history] == [11_500_000, 10_000_000]
+    assert [row["reason"] for row in history] == ["ANNUAL_INCREMENT", "HIRE"]
+    assert history[0]["note"] == "2026 annual review"
+    assert detail["currentSalary"]["baseAmount"] == 11_500_000
+
+
 def test_commission_employee_payroll_final_amount_includes_commission(
     api_client: TestClient, executive_headers: dict[str, str]
 ) -> None:

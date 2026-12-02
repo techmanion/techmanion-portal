@@ -32,6 +32,7 @@ export function reviseSalary(
     commissionBasis: string | null;
     effectiveDate: string;
     reason: string;
+    note: string | null;
   },
 ) {
   return api(`/admin/employees/${employeeId}/salary`, { method: "POST", body: JSON.stringify(payload) });

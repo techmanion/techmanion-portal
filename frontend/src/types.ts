@@ -105,6 +105,7 @@ export interface Salary {
   commissionBasis: string | null;
   effectiveDate: string;
   reason: string;
+  note: string | null;
 }
 
 export interface EmployeeIdentifier {
@@ -129,6 +130,7 @@ export interface Employee {
   designation?: NamedOption;
   joiningDate: string;
   currentSalary?: Salary;
+  salaryHistory: Salary[];
   identifierHistory: EmployeeIdentifier[];
   avatarUrl: string | null;
   createdAt: string;
@@ -142,6 +144,7 @@ export type EmployeePayload = Omit<
   | "department"
   | "designation"
   | "currentSalary"
+  | "salaryHistory"
   | "identifierHistory"
   | "avatarUrl"
   | "createdAt"

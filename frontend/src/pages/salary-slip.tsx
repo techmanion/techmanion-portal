@@ -103,7 +103,7 @@ export function SalarySlipPage() {
             {slip.earnings.map((row) => (
               <tr key={row.label}>
                 <td className={CELL}>{row.label}</td>
-                <td className={`${BORDER} px-3 py-3.5`}>{formatSlipAmount(row.amount, entry.currency)}</td>
+                <td className={`${BORDER} px-3 py-3.5`}>{formatSlipAmount(row.amount)}</td>
               </tr>
             ))}
           </tbody>
@@ -113,15 +113,15 @@ export function SalarySlipPage() {
           <tbody>
             <tr>
               <td className={CELL}>Total Earnings</td>
-              <td className={`${BORDER} px-3 py-3.5`}>{formatSlipAmount(slip.totalEarnings, entry.currency)}</td>
+              <td className={`${BORDER} px-3 py-3.5`}>{formatSlipAmount(slip.totalEarnings)}</td>
             </tr>
             <tr>
               <td className={CELL}>Total Deductions</td>
-              <td className={`${BORDER} px-3 py-3.5`}>{formatSlipAmount(slip.totalDeductions, entry.currency)}</td>
+              <td className={`${BORDER} px-3 py-3.5`}>{formatSlipAmount(slip.totalDeductions)}</td>
             </tr>
             <tr className="bg-[#f0f0f0] font-semibold">
               <td className={CELL}>Total Net Salary</td>
-              <td className={`${BORDER} px-3 py-3.5`}>{entry.currency} {formatSlipAmount(slip.netSalary, entry.currency)}</td>
+              <td className={`${BORDER} px-3 py-3.5`}>{entry.currency} {formatSlipAmount(slip.netSalary)}</td>
             </tr>
           </tbody>
         </table>
